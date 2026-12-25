@@ -1,0 +1,40 @@
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Image tag'
+        required: true
+        default: 'latest'
+      host_port:
+        description: 'Host port'
+        required: true
+        default: '3000'
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: [self-hosted, centos7]
+    steps:
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Pull and deploy
+        run: |
+          set -e
+          IMAGE="ghcr.io/${{ github.repository_owner }}/nodejs-sample-centos:${{ github.event.inputs.image_tag }}"
+          PORT="${{ github.event.inputs.host_port }}"
+          docker pull "$IMAGE"
+          docker rm -f nodejs-sample-app || true
+          docker run -d --name nodejs-sample-app --restart unless-stopped -p "$PORT":3000 "$IMAGE"
+          for i in $(seq 1 20); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/fib?n=10 || true)" = "200" ]; then break; fi
+            sleep 1
+          done
+          echo "app url: http://127.0.0.1:$PORT/fib?n=10"
+          curl -sSf "http://127.0.0.1:$PORT/fib?n=10"; echo
+          docker ps --filter name=nodejs-sample-app --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
